@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { Suspense, use, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -565,7 +565,40 @@ function ReceiptCard({ order }: { order: MockOrder }) {
   );
 }
 
+function TrackingSkeleton() {
+  return (
+    <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col px-4 pt-6 pb-24 sm:px-8 md:pb-12 lg:px-12">
+      <div className="h-4 w-24 animate-pulse rounded-full bg-stone-200" />
+      <div className="mt-4 h-4 w-28 animate-pulse rounded-full bg-stone-200" />
+      <div className="mt-4 h-14 w-48 animate-pulse rounded-2xl bg-stone-200" />
+
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <div className="min-h-[45vh] animate-pulse rounded-[24px] bg-stone-200 sm:aspect-[16/11] sm:min-h-0" />
+          <div className="h-32 animate-pulse rounded-b-[20px] bg-white" />
+        </div>
+        <div className="space-y-4 lg:col-span-5">
+          <div className="h-44 animate-pulse rounded-[20px] bg-white" />
+          <div className="h-56 animate-pulse rounded-[20px] bg-white" />
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export default function OrderTrackingPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  return (
+    <Suspense fallback={<TrackingSkeleton />}>
+      <OrderTrackingContent params={params} />
+    </Suspense>
+  );
+}
+
+function OrderTrackingContent({
   params,
 }: {
   params: Promise<{ token: string }>;

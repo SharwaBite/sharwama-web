@@ -7,21 +7,17 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   Ban,
-  Bike,
   Check,
-  ChefHat,
-  CircleCheck,
   Clock,
   MapPin,
   Phone,
-  ReceiptText,
   RotateCcw,
   TimerOff,
   Truck,
-  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatKobo } from "@/lib/money";
+import { ORDER_STATUS_META } from "@/lib/order-status";
 import {
   Dialog,
   DialogContent,
@@ -36,95 +32,6 @@ import {
   type MockOrderStatus,
 } from "@/mocks/orders";
 import { SHOP_INFO } from "@/mocks/shop";
-
-interface StatusMeta {
-  label: string;
-  twoWord: string;
-  /** Index into ORDER_TRACKING_STAGES, or -1 when the order has left the happy path. */
-  step: number;
-  chip: string;
-  icon: LucideIcon;
-}
-
-const STATUS_META: Record<MockOrderStatus, StatusMeta> = {
-  PENDING_PAYMENT: {
-    label: "Waiting for payment",
-    twoWord: "Awaiting pay",
-    step: -1,
-    chip: "border-stone-200 bg-stone-100 text-stone-600",
-    icon: Clock,
-  },
-  PAID: {
-    label: "Paid",
-    twoWord: "Order placed",
-    step: 0,
-    chip: "border-blue-200 bg-blue-50 text-blue-700",
-    icon: ReceiptText,
-  },
-  ACCEPTED: {
-    label: "Accepted",
-    twoWord: "Order received",
-    step: 0,
-    chip: "border-amber-200 bg-amber-50 text-amber-700",
-    icon: CircleCheck,
-  },
-  PREPARING: {
-    label: "Preparing",
-    twoWord: "Being made",
-    step: 1,
-    chip: "border-amber-200 bg-amber-50 text-amber-700",
-    icon: ChefHat,
-  },
-  READY: {
-    label: "Ready",
-    twoWord: "Wrapped hot",
-    step: 2,
-    chip: "border-[#F97316]/30 bg-[#FFEDD5] text-[#9A3412]",
-    icon: Truck,
-  },
-  OUT_FOR_DELIVERY: {
-    label: "Out for delivery",
-    twoWord: "Rider moving",
-    step: 3,
-    chip: "border-purple-200 bg-purple-50 text-purple-700",
-    icon: Bike,
-  },
-  DELIVERED: {
-    label: "Delivered",
-    twoWord: "Enjoy hot",
-    step: 4,
-    chip: "border-green-200 bg-green-50 text-[#15803D]",
-    icon: Check,
-  },
-  PICKED_UP: {
-    label: "Picked up",
-    twoWord: "Enjoy hot",
-    step: 4,
-    chip: "border-green-200 bg-green-50 text-[#15803D]",
-    icon: Check,
-  },
-  CANCELLED: {
-    label: "Cancelled",
-    twoWord: "Order cancelled",
-    step: -1,
-    chip: "border-red-200 bg-red-50 text-[#B91C1C]",
-    icon: Ban,
-  },
-  EXPIRED: {
-    label: "Expired",
-    twoWord: "Payment expired",
-    step: -1,
-    chip: "border-stone-200 bg-stone-100 text-stone-500",
-    icon: TimerOff,
-  },
-  REFUNDED: {
-    label: "Refunded",
-    twoWord: "Refund issued",
-    step: -1,
-    chip: "border-stone-200 bg-stone-100 text-stone-500",
-    icon: RotateCcw,
-  },
-};
 
 const PREVIEWABLE_STATUSES: MockOrderStatus[] = [
   "PENDING_PAYMENT",
@@ -144,7 +51,7 @@ function findOrder(token: string): MockOrder | undefined {
 }
 
 function StatusChip({ status }: { status: MockOrderStatus }) {
-  const meta = STATUS_META[status];
+  const meta = ORDER_STATUS_META[status];
   const Icon = meta.icon;
 
   return (
@@ -158,7 +65,7 @@ function StatusChip({ status }: { status: MockOrderStatus }) {
 }
 
 function StageProgress({ status }: { status: MockOrderStatus }) {
-  const step = STATUS_META[status].step;
+  const step = ORDER_STATUS_META[status].step;
 
   return (
     <>
@@ -264,7 +171,7 @@ function StageProgress({ status }: { status: MockOrderStatus }) {
 }
 
 function StagePanel({ status }: { status: MockOrderStatus }) {
-  const meta = STATUS_META[status];
+  const meta = ORDER_STATUS_META[status];
   const stage = meta.step >= 0 ? ORDER_TRACKING_STAGES[meta.step] : null;
 
   if (status === "CANCELLED") {
@@ -670,7 +577,7 @@ function OrderTrackingContent({
                     : "bg-[#FFFBF5] text-stone-500 hover:bg-[#FFEDD5]"
                 }`}
               >
-                {STATUS_META[previewStatus].label}
+                {ORDER_STATUS_META[previewStatus].label}
               </button>
             ))}
           </div>
@@ -694,7 +601,7 @@ function OrderTrackingContent({
             #{order.orderNumber}
           </h1>
           <p className="mt-2 text-xs font-semibold text-stone-500">
-            {order.placedDateLabel} · {STATUS_META[status].twoWord}
+            {order.placedDateLabel} · {ORDER_STATUS_META[status].twoWord}
           </p>
         </div>
 

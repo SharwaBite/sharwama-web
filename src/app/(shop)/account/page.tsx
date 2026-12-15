@@ -3,97 +3,19 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Ban,
-  Bike,
-  Check,
-  ChefHat,
-  CircleCheck,
-  Clock,
-  PackageCheck,
-  ReceiptText,
-  RotateCcw,
-  ShoppingBag,
-  TimerOff,
-  UserRound,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, ShoppingBag, UserRound } from "lucide-react";
 import { formatKobo } from "@/lib/money";
+import { ORDER_STATUS_META } from "@/lib/order-status";
 import {
   MOCK_ORDER_HISTORY,
   type MockOrder,
   type MockOrderStatus,
 } from "@/mocks/orders";
 
-interface StatusMeta {
-  label: string;
-  chip: string;
-  icon: LucideIcon;
-}
-
-const STATUS_META: Record<MockOrderStatus, StatusMeta> = {
-  PENDING_PAYMENT: {
-    label: "Waiting for payment",
-    chip: "border-stone-200 bg-stone-100 text-stone-600",
-    icon: Clock,
-  },
-  PAID: {
-    label: "Paid",
-    chip: "border-blue-200 bg-blue-50 text-blue-700",
-    icon: ReceiptText,
-  },
-  ACCEPTED: {
-    label: "Accepted",
-    chip: "border-amber-200 bg-amber-50 text-amber-700",
-    icon: CircleCheck,
-  },
-  PREPARING: {
-    label: "Preparing",
-    chip: "border-amber-200 bg-amber-50 text-amber-700",
-    icon: ChefHat,
-  },
-  READY: {
-    label: "Ready",
-    chip: "border-[#F97316]/30 bg-[#FFEDD5] text-[#9A3412]",
-    icon: PackageCheck,
-  },
-  OUT_FOR_DELIVERY: {
-    label: "Out for delivery",
-    chip: "border-purple-200 bg-purple-50 text-purple-700",
-    icon: Bike,
-  },
-  DELIVERED: {
-    label: "Delivered",
-    chip: "border-green-200 bg-green-50 text-[#15803D]",
-    icon: Check,
-  },
-  PICKED_UP: {
-    label: "Picked up",
-    chip: "border-green-200 bg-green-50 text-[#15803D]",
-    icon: Check,
-  },
-  CANCELLED: {
-    label: "Cancelled",
-    chip: "border-red-200 bg-red-50 text-[#B91C1C]",
-    icon: Ban,
-  },
-  EXPIRED: {
-    label: "Expired",
-    chip: "border-stone-200 bg-stone-100 text-stone-500",
-    icon: TimerOff,
-  },
-  REFUNDED: {
-    label: "Refunded",
-    chip: "border-stone-200 bg-stone-100 text-stone-500",
-    icon: RotateCcw,
-  },
-};
-
 type AccountView = "list" | "empty" | "guest";
 
 function StatusChip({ status }: { status: MockOrderStatus }) {
-  const meta = STATUS_META[status];
+  const meta = ORDER_STATUS_META[status];
   const Icon = meta.icon;
 
   return (
@@ -269,7 +191,7 @@ export default function AccountPage() {
                 className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
                   view === value
                     ? "bg-[#111C24] text-white"
-                    : "bg-[#FFFBF5] text-stone-500 hover:bg-[#FFEDD5]"
+                    : "bg-page text-stone-500 hover:bg-ember-soft"
                 }`}
               >
                 {label}

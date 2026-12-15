@@ -99,8 +99,7 @@ export default function CheckoutPage() {
 
     setIsPaying(true);
     setTimeout(() => {
-      toast.success("Payment confirmed! Order #1042 is being prepared.");
-      router.push("/orders/1042");
+      router.push("/payment/return?status=checking&order=1042");
     }, 900);
   };
 

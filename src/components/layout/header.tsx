@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Menu, ShoppingBag, X } from "lucide-react";
 import { NAV_LINKS, SHOP_INFO } from "@/mocks/shop";
-import { getCartTotalCount, useCartStore } from "@/hooks/use-cart";
+import { useCart, useStoreSettings } from "@/lib/api/queries";
+import { useCartStore } from "@/hooks/use-cart";
 import { logout, useSession } from "@/lib/api/session";
 
 function ShawarmaLogoIcon({ className }: { className?: string }) {
@@ -42,9 +43,11 @@ export function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const items = useCartStore((s) => s.items);
   const openCart = useCartStore((s) => s.openCart);
-  const totalCount = getCartTotalCount(items);
+  const cartQuery = useCart();
+  const settingsQuery = useStoreSettings();
+  const totalCount = cartQuery.data?.itemCount ?? 0;
+  const isOpen = settingsQuery.data?.isOpen ?? SHOP_INFO.isOpen;
   const session = useSession();
   const user = session?.user ?? null;
   const navLinks = NAV_LINKS.filter((item) => item.href !== "/login");
@@ -73,10 +76,10 @@ export function Header() {
           <span className="border-char/15 hidden items-center gap-1.5 rounded-full border bg-white px-2.5 py-1 text-[11px] font-bold text-[#1C1917] sm:inline-flex">
             <span
               className={`size-2 rounded-full ${
-                SHOP_INFO.isOpen ? "bg-success" : "bg-stone-400"
+                isOpen ? "bg-success" : "bg-stone-400"
               }`}
             />
-            {SHOP_INFO.isOpen ? "Open now" : "Closed"}
+            {isOpen ? "Open now" : "Closed"}
           </span>
         </div>
 

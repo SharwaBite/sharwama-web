@@ -5,6 +5,23 @@ export interface MenuItemOptionChoice {
   imageUrl?: string;
 }
 
+export interface MockMenuOption {
+  id: string;
+  name: string;
+  priceDelta: number;
+  isAvailable: boolean;
+  imageUrl?: string | null;
+}
+
+export interface MockMenuOptionGroup {
+  id: string;
+  name: string;
+  isRequired: boolean;
+  minSelect: number;
+  maxSelect: number;
+  options: MockMenuOption[];
+}
+
 export interface MockMenuItem {
   id: string;
   categoryId: "shawarma" | "combos" | "drinks";
@@ -18,6 +35,7 @@ export interface MockMenuItem {
   isBestSeller?: boolean;
   isAvailable: boolean;
   badge?: string;
+  optionGroups?: MockMenuOptionGroup[];
 }
 
 export interface MenuCategoryItem {

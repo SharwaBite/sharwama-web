@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { queryClient } from "@/lib/query-client";
 
 const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"
@@ -146,6 +147,7 @@ export function clearSession(): void {
   writeStorage(REFRESH_KEY, null);
   writeStorage(USER_KEY, null);
   notify();
+  invalidateUserState();
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
@@ -194,6 +196,23 @@ function persist(response: AuthResponse): WebUser {
   return response.user;
 }
 
+function invalidateUserState(): void {
+  void queryClient.invalidateQueries({ queryKey: ["cart"] });
+  void queryClient.invalidateQueries({ queryKey: ["orders"] });
+}
+
+async function mergeGuestCartIntoAccount(): Promise<void> {
+  try {
+    await authFetch("/api/cart/merge", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  } catch {
+    // An empty or already-merged guest cart is fine; sign-in still succeeded.
+  }
+  invalidateUserState();
+}
+
 export async function login(
   email: string,
   password: string,
@@ -207,7 +226,9 @@ export async function login(
       body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
     }),
   );
-  return persist(await response);
+  const user = persist(await response);
+  await mergeGuestCartIntoAccount();
+  return user;
 }
 
 export async function register(
@@ -229,7 +250,9 @@ export async function register(
       }),
     }),
   );
-  return persist(await response);
+  const user = persist(await response);
+  await mergeGuestCartIntoAccount();
+  return user;
 }
 
 export async function loginWithGoogle(idToken: string): Promise<WebUser> {
@@ -242,7 +265,9 @@ export async function loginWithGoogle(idToken: string): Promise<WebUser> {
       body: JSON.stringify({ idToken }),
     }),
   );
-  return persist(await response);
+  const user = persist(await response);
+  await mergeGuestCartIntoAccount();
+  return user;
 }
 
 export async function refreshSession(): Promise<boolean> {

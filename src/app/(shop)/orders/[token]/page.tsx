@@ -3,54 +3,61 @@
 import { Suspense, use, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   Ban,
   Check,
   Clock,
+  Loader2,
   MapPin,
   Phone,
   RotateCcw,
   TimerOff,
   Truck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatKobo } from "@/lib/money";
+import { ApiError } from "@/lib/api/session";
+import {
+  useCancelCustomerOrder,
+  useOrder,
+  type ApiOrder,
+  type ApiOrderStatus,
+} from "@/lib/api/queries";
 import { ORDER_STATUS_META } from "@/lib/order-status";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  MOCK_ORDER_HISTORY,
-  ORDER_TRACKING_STAGES,
-  type MockOrder,
-  type MockOrderStatus,
-} from "@/mocks/orders";
-import { SHOP_INFO } from "@/mocks/shop";
+import { ORDER_TRACKING_STAGES } from "@/mocks/orders";
 
-const PREVIEWABLE_STATUSES: MockOrderStatus[] = [
-  "PENDING_PAYMENT",
-  "ACCEPTED",
-  "PREPARING",
-  "READY",
-  "OUT_FOR_DELIVERY",
-  "DELIVERED",
-  "CANCELLED",
-  "EXPIRED",
-];
+const dateTimeFormatter = new Intl.DateTimeFormat("en-NG", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
-function findOrder(token: string): MockOrder | undefined {
-  return MOCK_ORDER_HISTORY.find(
-    (order) => order.token === token || String(order.orderNumber) === token,
-  );
+function formatDateTime(value: string): string {
+  return dateTimeFormatter.format(new Date(value));
 }
 
-function StatusChip({ status }: { status: MockOrderStatus }) {
+function optionsLabel(value: unknown): string {
+  if (!Array.isArray(value)) return "";
+
+  return value
+    .map((entry) => {
+      if (typeof entry === "string") return entry;
+      if (entry && typeof entry === "object" && "name" in entry) {
+        const name = (entry as { name?: unknown }).name;
+        return typeof name === "string" ? name : null;
+      }
+      return null;
+    })
+    .filter((entry): entry is string => Boolean(entry))
+    .join(", ");
+}
+
+function StatusChip({ status }: { status: ApiOrderStatus }) {
   const meta = ORDER_STATUS_META[status];
   const Icon = meta.icon;
 
@@ -64,19 +71,17 @@ function StatusChip({ status }: { status: MockOrderStatus }) {
   );
 }
 
-function StageProgress({ status }: { status: MockOrderStatus }) {
+function StageProgress({ status }: { status: ApiOrderStatus }) {
   const step = ORDER_STATUS_META[status].step;
 
   return (
     <>
-      {/* Desktop: horizontal track */}
       <div className="relative mt-6 hidden sm:block">
         <div className="absolute top-3 right-[10%] left-[10%] h-1 rounded-full bg-stone-200" />
         <div
           className="absolute top-3 left-[10%] h-1 rounded-full bg-[#F97316] transition-[width] duration-700 ease-out"
           style={{ width: `${(Math.max(0, step) / 4) * 80}%` }}
         />
-
         <ol className="relative grid grid-cols-5 gap-1">
           {ORDER_TRACKING_STAGES.map((stage, index) => {
             const isDone = index < step;
@@ -88,7 +93,7 @@ function StageProgress({ status }: { status: MockOrderStatus }) {
                 className="flex flex-col items-center text-center"
               >
                 <span
-                  className={`relative z-10 flex size-7 items-center justify-center rounded-full border-2 transition-colors ${
+                  className={`relative z-10 flex size-7 items-center justify-center rounded-full border-2 ${
                     isDone
                       ? "border-[#F97316] bg-[#F97316] text-white"
                       : isCurrent
@@ -118,7 +123,6 @@ function StageProgress({ status }: { status: MockOrderStatus }) {
         </ol>
       </div>
 
-      {/* Mobile: vertical stepper */}
       <ol className="mt-5 sm:hidden">
         {ORDER_TRACKING_STAGES.map((stage, index) => {
           const isDone = index < step;
@@ -170,59 +174,70 @@ function StageProgress({ status }: { status: MockOrderStatus }) {
   );
 }
 
-function StagePanel({ status }: { status: MockOrderStatus }) {
-  const meta = ORDER_STATUS_META[status];
+function StagePanel({ order }: { order: ApiOrder }) {
+  const meta = ORDER_STATUS_META[order.status];
   const stage = meta.step >= 0 ? ORDER_TRACKING_STAGES[meta.step] : null;
 
-  if (status === "CANCELLED") {
+  if (order.status === "PENDING_PAYMENT") {
     return (
-      <DeadStage
-        className="bg-[#7F1D1D] text-white"
-        icon={<Ban className="size-10" />}
-        title="Cancelled"
-        copy="Any payment made is refunded to your source."
-      />
+      <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-[24px] bg-[#FFEDD5] px-6 text-center text-[#9A3412] sm:min-h-0 sm:aspect-[16/11]">
+        <span className="mb-4 inline-flex size-20 items-center justify-center rounded-full bg-white/50">
+          <Clock className="size-10" />
+        </span>
+        <h2 className="display-type text-4xl sm:text-5xl">Checking payment</h2>
+        <p className="mt-2 max-w-sm text-sm font-medium opacity-80">
+          We confirm your payment automatically. This page updates itself.
+        </p>
+        <Loader2 className="mt-5 size-5 animate-spin" />
+      </div>
     );
   }
 
-  if (status === "EXPIRED") {
+  if (order.status === "CANCELLED") {
     return (
-      <DeadStage
-        className="bg-stone-200 text-[#111C24]"
-        icon={<TimerOff className="size-10" />}
-        title="Expired"
-        copy="Payment was not completed. Start a new order."
-        action={
-          <Link
-            href="/#menu"
-            className="mt-5 inline-flex h-11 items-center justify-center rounded-full bg-[#111C24] px-6 text-xs font-bold text-white transition-colors hover:bg-[#F97316]"
-          >
-            Start new order
-          </Link>
-        }
-      />
+      <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-[24px] bg-[#7F1D1D] px-6 text-center text-white sm:min-h-0 sm:aspect-[16/11]">
+        <span className="mb-4 inline-flex size-20 items-center justify-center rounded-full bg-white/15">
+          <Ban className="size-10" />
+        </span>
+        <h2 className="display-type text-4xl sm:text-5xl">Cancelled</h2>
+        <p className="mt-2 max-w-sm text-sm font-medium opacity-80">
+          Any payment made is refunded to your payment source.
+        </p>
+      </div>
     );
   }
 
-  if (status === "REFUNDED") {
+  if (order.status === "EXPIRED") {
     return (
-      <DeadStage
-        className="bg-stone-800 text-white"
-        icon={<RotateCcw className="size-10" />}
-        title="Refunded"
-        copy="Your refund is on its way back to the payment source."
-      />
+      <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-[24px] bg-stone-200 px-6 text-center text-[#111C24] sm:min-h-0 sm:aspect-[16/11]">
+        <span className="mb-4 inline-flex size-20 items-center justify-center rounded-full bg-white/60">
+          <TimerOff className="size-10" />
+        </span>
+        <h2 className="display-type text-4xl sm:text-5xl">Expired</h2>
+        <p className="mt-2 max-w-sm text-sm font-medium opacity-80">
+          Payment was not completed. Start a new order.
+        </p>
+        <Link
+          href="/#menu"
+          className="mt-5 inline-flex h-11 items-center justify-center rounded-full bg-[#111C24] px-6 text-xs font-bold text-white"
+        >
+          Start new order
+        </Link>
+      </div>
     );
   }
 
-  if (status === "PENDING_PAYMENT") {
+  if (order.status === "REFUNDED") {
     return (
-      <DeadStage
-        className="bg-[#FFEDD5] text-[#9A3412]"
-        icon={<Clock className="size-10" />}
-        title="Waiting for payment"
-        copy={`This order is held for 15 minutes. Call ${SHOP_INFO.phone} if you need help.`}
-      />
+      <div className="flex min-h-[45vh] flex-col items-center justify-center rounded-[24px] bg-stone-800 px-6 text-center text-white sm:min-h-0 sm:aspect-[16/11]">
+        <span className="mb-4 inline-flex size-20 items-center justify-center rounded-full bg-white/15">
+          <RotateCcw className="size-10" />
+        </span>
+        <h2 className="display-type text-4xl sm:text-5xl">Refunded</h2>
+        <p className="mt-2 max-w-sm text-sm font-medium opacity-80">
+          Your refund is on its way back to the payment source.
+        </p>
+      </div>
     );
   }
 
@@ -266,228 +281,17 @@ function StagePanel({ status }: { status: MockOrderStatus }) {
   );
 }
 
-function DeadStage({
-  className,
-  icon,
-  title,
-  copy,
-  action,
-}: {
-  className: string;
-  icon: React.ReactNode;
-  title: string;
-  copy: string;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div
-      className={`flex min-h-[45vh] flex-col items-center justify-center rounded-[24px] px-6 text-center sm:min-h-0 sm:aspect-[16/11] ${className}`}
-    >
-      <span className="mb-4 inline-flex size-20 items-center justify-center rounded-full bg-white/15">
-        {icon}
-      </span>
-      <h2 className="display-type text-4xl sm:text-5xl">{title}</h2>
-      <p className="mt-2 max-w-sm text-sm font-medium opacity-80">{copy}</p>
-      {action}
-    </div>
-  );
-}
-
-function RiderCard({ order }: { order: MockOrder }) {
-  if (!order.rider) return null;
-
-  const initials = order.rider.name.charAt(0).toUpperCase();
-
-  return (
-    <section className="rounded-[20px] bg-white p-5 shadow-xs">
-      <p className="text-[10px] font-bold tracking-wider text-stone-400 uppercase">
-        Your rider
-      </p>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#111C24] text-lg font-extrabold text-white">
-            {initials}
-          </span>
-          <div>
-            <p className="text-sm font-extrabold text-[#111C24]">
-              {order.rider.name}
-            </p>
-            <p className="text-xs text-stone-400">On the way to you</p>
-          </div>
-        </div>
-
-        <a
-          href={order.rider.phoneHref}
-          className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-[#F97316] px-4 text-xs font-bold text-white transition-colors hover:bg-[#EA580C]"
-        >
-          <Phone className="size-3.5" />
-          Call
-        </a>
-      </div>
-    </section>
-  );
-}
-
-function ReceiptCard({ order }: { order: MockOrder }) {
-  return (
-    <section className="overflow-hidden rounded-t-[20px] bg-white shadow-sm">
-      <div className="p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-extrabold text-[#111C24]">
-              Order receipt
-            </h2>
-            <p className="mt-0.5 text-xs text-stone-400">
-              {order.placedDateLabel}
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFBF5] px-3 py-1 text-[11px] font-bold text-[#111C24]">
-            {order.type === "DELIVERY" ? (
-              <Truck className="size-3.5 text-[#F97316]" />
-            ) : (
-              <MapPin className="size-3.5 text-[#F97316]" />
-            )}
-            {order.type === "DELIVERY" ? "Delivery" : "Pickup"}
-          </span>
-        </div>
-
-        <ul className="mt-4 space-y-3 border-t border-dashed border-stone-200 pt-4">
-          {order.items.map((line) => (
-            <li key={line.id} className="flex items-start gap-3">
-              <div className="relative size-11 shrink-0 overflow-hidden rounded-full bg-[#FDF8F0]">
-                <Image
-                  src={line.imageUrl}
-                  alt={line.name}
-                  fill
-                  sizes="44px"
-                  className="object-cover"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-[#111C24]">
-                  {line.quantity}x {line.name}
-                </p>
-                {line.optionsSummary && (
-                  <p className="text-[11px] text-stone-400">
-                    {line.optionsSummary}
-                  </p>
-                )}
-              </div>
-              <span className="shrink-0 text-xs font-bold text-[#111C24] tabular-nums">
-                {formatKobo(line.lineTotalKobo)}
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        <dl className="mt-4 space-y-2.5 border-t border-dashed border-stone-200 pt-4 text-xs">
-          <div className="flex items-center justify-between text-stone-500">
-            <dt className="font-semibold tracking-wider uppercase">Subtotal</dt>
-            <dd className="font-bold text-[#111C24] tabular-nums">
-              {formatKobo(order.subtotalKobo)}
-            </dd>
-          </div>
-
-          <div className="flex items-center justify-between text-stone-500">
-            <dt className="font-semibold tracking-wider uppercase">
-              {order.type === "DELIVERY" ? "Delivery" : "Pickup"}
-            </dt>
-            <dd className="font-bold text-[#111C24] tabular-nums">
-              {order.type === "DELIVERY"
-                ? formatKobo(order.deliveryFeeKobo)
-                : "Free"}
-            </dd>
-          </div>
-
-          {order.discountKobo > 0 && (
-            <div className="flex items-center justify-between text-[#15803D]">
-              <dt className="font-semibold tracking-wider uppercase">
-                Discount{order.promoCode ? ` (${order.promoCode})` : ""}
-              </dt>
-              <dd className="font-bold tabular-nums">
-                -{formatKobo(order.discountKobo)}
-              </dd>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between border-t border-dashed border-stone-200 pt-3 text-sm font-extrabold text-[#111C24]">
-            <dt className="tracking-wider uppercase">Total</dt>
-            <dd className="text-lg text-[#F97316] tabular-nums">
-              {formatKobo(order.totalKobo)}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="mt-4 border-t border-dashed border-stone-200 pt-4 text-xs text-stone-600">
-          {order.type === "DELIVERY" && order.delivery ? (
-            <div className="space-y-1.5">
-              <p className="flex items-start gap-2">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-[#F97316]" />
-                <span>
-                  <span className="font-bold text-[#111C24]">
-                    {order.delivery.zoneName}
-                  </span>
-                  <br />
-                  {order.delivery.street}
-                  <br />
-                  {order.delivery.landmark}
-                </span>
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <p className="flex items-start gap-2">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-[#F97316]" />
-                <span>
-                  <span className="font-bold text-[#111C24]">
-                    Pickup at {SHOP_INFO.name}
-                  </span>
-                  <br />
-                  {SHOP_INFO.pickupAddress}
-                </span>
-              </p>
-              <p className="flex items-center gap-2">
-                <Clock className="size-4 shrink-0 text-[#F97316]" />
-                {SHOP_INFO.hoursLabel}
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Torn receipt bottom edge */}
-      <svg
-        viewBox="0 0 400 12"
-        fill="none"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        className="block h-3 w-full text-[#FFFBF5]"
-      >
-        <path
-          d="M0 12L10 0L20 12L30 0L40 12L50 0L60 12L70 0L80 12L90 0L100 12L110 0L120 12L130 0L140 12L150 0L160 12L170 0L180 12L190 0L200 12L210 0L220 12L230 0L240 12L250 0L260 12L270 0L280 12L290 0L300 12L310 0L320 12L330 0L340 12L350 0L360 12L370 0L380 12L390 0L400 12V12H0Z"
-          fill="currentColor"
-        />
-      </svg>
-    </section>
-  );
-}
-
 function TrackingSkeleton() {
   return (
-    <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col px-4 pt-6 pb-24 sm:px-8 md:pb-12 lg:px-12">
+    <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col px-4 pt-6 pb-24 sm:px-8 lg:px-12">
       <div className="h-4 w-24 animate-pulse rounded-full bg-stone-200" />
-      <div className="mt-4 h-4 w-28 animate-pulse rounded-full bg-stone-200" />
       <div className="mt-4 h-14 w-48 animate-pulse rounded-2xl bg-stone-200" />
-
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <div className="min-h-[45vh] animate-pulse rounded-[24px] bg-stone-200 sm:aspect-[16/11] sm:min-h-0" />
           <div className="h-32 animate-pulse rounded-b-[20px] bg-white" />
         </div>
-        <div className="space-y-4 lg:col-span-5">
-          <div className="h-44 animate-pulse rounded-[20px] bg-white" />
-          <div className="h-56 animate-pulse rounded-[20px] bg-white" />
-        </div>
+        <div className="h-56 animate-pulse rounded-[20px] bg-white lg:col-span-5" />
       </div>
     </main>
   );
@@ -511,29 +315,32 @@ function OrderTrackingContent({
   params: Promise<{ token: string }>;
 }) {
   const { token } = use(params);
-  const order = findOrder(token);
+  const searchParams = useSearchParams();
+  const accessToken = searchParams.get("token") ?? undefined;
 
-  const [status, setStatus] = useState<MockOrderStatus>(
-    order?.status ?? "PENDING_PAYMENT",
-  );
-  const [showCancel, setShowCancel] = useState(false);
+  const orderQuery = useOrder(token, accessToken);
+  const cancelOrder = useCancelCustomerOrder();
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
-  if (!order) {
+  const order = orderQuery.data;
+
+  if (orderQuery.isLoading) return <TrackingSkeleton />;
+
+  if (orderQuery.isError || !order) {
     return (
-      <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col items-center justify-center px-4 py-24 text-center sm:px-8 lg:px-12">
-        <span className="font-marker border-char shadow-hard mb-4 inline-block -rotate-6 rounded-full border-2 bg-saffron px-4 py-1 text-sm text-[#111C24]">
-          Not found
-        </span>
-        <h1 className="display-type text-5xl text-[#111C24] sm:text-6xl">
+      <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col items-center justify-center px-4 py-24 text-center">
+        <span className="display-type text-5xl text-[#111C24]">
           Order missing
-        </h1>
-        <p className="text-muted mt-3 max-w-md text-sm">
-          We could not find order #{token}. Check the link from your
-          confirmation or start a new order.
+        </span>
+        <p className="mt-3 max-w-md text-sm text-stone-500">
+          We could not find this order. Check the link from your confirmation
+          or start a new order.
         </p>
         <Link
           href="/#menu"
-          className="mt-7 inline-flex h-12 items-center justify-center rounded-full bg-[#F97316] px-8 text-sm font-bold text-white transition-transform hover:-translate-y-0.5 hover:bg-[#EA580C]"
+          className="mt-7 inline-flex h-12 items-center justify-center rounded-full bg-[#F97316] px-8 text-sm font-bold text-white"
         >
           Browse the menu
         </Link>
@@ -541,52 +348,41 @@ function OrderTrackingContent({
     );
   }
 
+  const meta = ORDER_STATUS_META[order.status];
   const canCancel =
-    status === "PENDING_PAYMENT" ||
-    status === "PAID" ||
-    status === "ACCEPTED";
+    order.status === "PENDING_PAYMENT" ||
+    order.status === "PAID" ||
+    order.status === "ACCEPTED";
 
-  const showRider =
-    order.type === "DELIVERY" &&
-    Boolean(order.rider) &&
-    (status === "OUT_FOR_DELIVERY" || status === "DELIVERED");
+  const submitCancel = () => {
+    if (!reason.trim()) {
+      setCancelError("Give a short reason so we can help.");
+      return;
+    }
 
-  const handleCancel = () => {
-    setStatus("CANCELLED");
-    setShowCancel(false);
-    toast.success("Order cancelled.");
+    setCancelError(null);
+    cancelOrder.mutate(
+      { id: order.id, token: accessToken ?? order.publicToken, reason },
+      {
+        onSuccess: () => {
+          setCancelOpen(false);
+          toast.success("Order cancelled.");
+        },
+        onError: (error) =>
+          setCancelError(
+            error instanceof ApiError
+              ? error.message
+              : "Could not cancel the order.",
+          ),
+      },
+    );
   };
 
   return (
     <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col px-4 pt-6 pb-24 sm:px-8 md:pb-12 lg:px-12">
-      {/* Mock-only stage preview */}
-      {process.env.NODE_ENV === "development" && (
-        <details className="mb-5 rounded-2xl border border-dashed border-stone-300 bg-white/60 px-4 py-2 text-xs">
-          <summary className="cursor-pointer font-semibold text-stone-500">
-            Preview order states (mock data)
-          </summary>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {PREVIEWABLE_STATUSES.map((previewStatus) => (
-              <button
-                key={previewStatus}
-                type="button"
-                onClick={() => setStatus(previewStatus)}
-                className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                  status === previewStatus
-                    ? "bg-[#111C24] text-white"
-                    : "bg-[#FFFBF5] text-stone-500 hover:bg-[#FFEDD5]"
-                }`}
-              >
-                {ORDER_STATUS_META[previewStatus].label}
-              </button>
-            ))}
-          </div>
-        </details>
-      )}
-
       <Link
         href="/account"
-        className="text-muted inline-flex w-fit items-center gap-1.5 text-xs font-bold transition-colors hover:text-[#111C24]"
+        className="text-muted inline-flex w-fit items-center gap-1.5 text-xs font-bold hover:text-[#111C24]"
       >
         <ArrowLeft className="size-3.5" />
         All orders
@@ -601,31 +397,195 @@ function OrderTrackingContent({
             #{order.orderNumber}
           </h1>
           <p className="mt-2 text-xs font-semibold text-stone-500">
-            {order.placedDateLabel} · {ORDER_STATUS_META[status].twoWord}
+            {formatDateTime(order.placedAt)} · {meta.twoWord}
           </p>
         </div>
-
-        <StatusChip status={status} />
+        <StatusChip status={order.status} />
       </div>
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <StagePanel status={status} />
+          <StagePanel order={order} />
           <div className="rounded-[20px] bg-white px-5 py-5 shadow-xs sm:px-6">
-            <StageProgress status={status} />
+            <StageProgress status={order.status} />
           </div>
         </div>
 
         <div className="space-y-4 lg:col-span-5">
-          {showRider && <RiderCard order={order} />}
-          <ReceiptCard order={order} />
+          {order.riderName && order.riderPhone && (
+            <section className="rounded-[20px] bg-white p-5 shadow-xs">
+              <p className="text-[10px] font-bold tracking-wider text-stone-400 uppercase">
+                Your rider
+              </p>
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#111C24] text-lg font-extrabold text-white">
+                    {order.riderName.charAt(0).toUpperCase()}
+                  </span>
+                  <div>
+                    <p className="text-sm font-extrabold text-[#111C24]">
+                      {order.riderName}
+                    </p>
+                    <p className="text-xs text-stone-400">
+                      On the way to you
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={`tel:${order.riderPhone.replace(/[\s-]+/g, "")}`}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-[#F97316] px-4 text-xs font-bold text-white"
+                >
+                  <Phone className="size-3.5" />
+                  Call
+                </a>
+              </div>
+            </section>
+          )}
+
+          <section className="overflow-hidden rounded-t-[20px] bg-white shadow-sm">
+            <div className="p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#111C24]">
+                    Order receipt
+                  </h2>
+                  <p className="mt-0.5 text-xs text-stone-400">
+                    {formatDateTime(order.placedAt)}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFFBF5] px-3 py-1 text-[11px] font-bold text-[#111C24]">
+                  {order.type === "DELIVERY" ? (
+                    <Truck className="size-3.5 text-[#F97316]" />
+                  ) : (
+                    <MapPin className="size-3.5 text-[#F97316]" />
+                  )}
+                  {order.type === "DELIVERY" ? "Delivery" : "Pickup"}
+                </span>
+              </div>
+
+              <ul className="mt-4 space-y-3 border-t border-dashed border-stone-200 pt-4">
+                {order.items.map((line) => {
+                  const options = optionsLabel(line.selectedOptions);
+
+                  return (
+                    <li key={line.id} className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-[#111C24]">
+                          {line.quantity}× {line.name}
+                        </p>
+                        {options && (
+                          <p className="text-[11px] text-stone-400">
+                            {options}
+                          </p>
+                        )}
+                        {line.notes && (
+                          <p className="text-[11px] text-stone-400">
+                            Note: {line.notes}
+                          </p>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-xs font-bold text-[#111C24] tabular-nums">
+                        {formatKobo(line.lineTotal)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <dl className="mt-4 space-y-2.5 border-t border-dashed border-stone-200 pt-4 text-xs">
+                <div className="flex items-center justify-between text-stone-500">
+                  <dt className="font-semibold tracking-wider uppercase">
+                    Subtotal
+                  </dt>
+                  <dd className="font-bold text-[#111C24] tabular-nums">
+                    {formatKobo(order.subtotal)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between text-stone-500">
+                  <dt className="font-semibold tracking-wider uppercase">
+                    {order.type === "DELIVERY" ? "Delivery" : "Pickup"}
+                  </dt>
+                  <dd className="font-bold text-[#111C24] tabular-nums">
+                    {order.type === "DELIVERY"
+                      ? formatKobo(order.deliveryFee)
+                      : "Free"}
+                  </dd>
+                </div>
+                {order.discount > 0 && (
+                  <div className="flex items-center justify-between text-[#15803D]">
+                    <dt className="font-semibold tracking-wider uppercase">
+                      Discount{order.promoCode ? ` (${order.promoCode})` : ""}
+                    </dt>
+                    <dd className="font-bold tabular-nums">
+                      -{formatKobo(order.discount)}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex items-center justify-between border-t border-dashed border-stone-200 pt-3 text-sm font-extrabold text-[#111C24]">
+                  <dt className="tracking-wider uppercase">Total</dt>
+                  <dd className="text-lg text-[#F97316] tabular-nums">
+                    {formatKobo(order.total)}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="mt-4 border-t border-dashed border-stone-200 pt-4 text-xs text-stone-600">
+                {order.type === "DELIVERY" ? (
+                  <p className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 size-4 shrink-0 text-[#F97316]" />
+                    <span>
+                      {order.deliveryZoneName && (
+                        <>
+                          <span className="font-bold text-[#111C24]">
+                            {order.deliveryZoneName}
+                          </span>
+                          <br />
+                        </>
+                      )}
+                      {order.deliveryStreet}
+                      {order.deliveryLandmark && (
+                        <>
+                          <br />
+                          {order.deliveryLandmark}
+                        </>
+                      )}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 size-4 shrink-0 text-[#F97316]" />
+                    <span>
+                      <span className="font-bold text-[#111C24]">
+                        Pickup at SharwaBite
+                      </span>
+                      <br />
+                      {order.deliveryStreet ?? "Ask the shop for the address."}
+                    </span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <svg
+              viewBox="0 0 400 12"
+              fill="none"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="block h-3 w-full text-[#FFFBF5]"
+            >
+              <path
+                d="M0 12L10 0L20 12L30 0L40 12L50 0L60 12L70 0L80 12L90 0L100 12L110 0L120 12L130 0L140 12L150 0L160 12L170 0L180 12L190 0L200 12L210 0L220 12L230 0L240 12L250 0L260 12L270 0L280 12L290 0L300 12L310 0L320 12L330 0L340 12L350 0L360 12L370 0L380 12L390 0L400 12V12H0Z"
+                fill="currentColor"
+              />
+            </svg>
+          </section>
 
           {canCancel && (
             <div className="text-center">
               <button
                 type="button"
-                onClick={() => setShowCancel(true)}
-                className="cursor-pointer text-xs font-semibold text-stone-400 underline underline-offset-4 transition-colors hover:text-[#B91C1C]"
+                onClick={() => setCancelOpen(true)}
+                className="cursor-pointer text-xs font-semibold text-stone-400 underline underline-offset-4 hover:text-[#B91C1C]"
               >
                 Cancel order
               </button>
@@ -634,36 +594,88 @@ function OrderTrackingContent({
         </div>
       </div>
 
-      <Dialog open={showCancel} onOpenChange={setShowCancel}>
-        <DialogContent className="max-w-[420px] rounded-[24px] bg-white p-6 sm:max-w-[420px]">
-          <DialogHeader className="gap-2">
-            <DialogTitle className="text-lg font-extrabold text-[#111C24]">
-              Cancel this order?
-            </DialogTitle>
-            <DialogDescription className="text-sm text-stone-500">
-              This cannot be undone. Any payment already made is refunded to
-              your source.
-            </DialogDescription>
-          </DialogHeader>
+      {cancelOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-4 sm:items-center"
+          onClick={() => setCancelOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-title"
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-md rounded-[24px] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="cancel-title"
+                  className="text-base font-extrabold text-[#111C24]"
+                >
+                  Cancel order #{order.orderNumber}?
+                </h2>
+                <p className="mt-1 text-xs text-stone-500">
+                  Any payment made is refunded to your source. This cannot be
+                  undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelOpen(false)}
+                aria-label="Close cancel dialog"
+                className="inline-flex size-8 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
 
-          <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={() => setShowCancel(false)}
-              className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full border border-stone-200 px-5 text-xs font-bold text-[#111C24] transition-colors hover:bg-stone-50"
+            <label
+              htmlFor="cancel-reason"
+              className="mt-4 block text-xs font-semibold text-[#111C24]"
             >
-              Keep order
-            </button>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full bg-[#B91C1C] px-5 text-xs font-bold text-white transition-colors hover:bg-red-800"
-            >
-              Yes, cancel
-            </button>
+              Reason
+            </label>
+            <textarea
+              id="cancel-reason"
+              rows={3}
+              autoFocus
+              value={reason}
+              onChange={(event) => {
+                setReason(event.target.value);
+                if (cancelError) setCancelError(null);
+              }}
+              placeholder="Changed my mind, wrong address, etc."
+              className="mt-1.5 w-full rounded-[12px] border border-stone-200 bg-white px-3 py-2 text-sm text-[#111C24] placeholder:text-stone-400 focus:outline-2 focus:outline-offset-2 focus:outline-[#F97316]"
+            />
+            {cancelError && (
+              <p className="mt-1 text-xs font-medium text-[#B91C1C]">
+                {cancelError}
+              </p>
+            )}
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelOpen(false)}
+                className="h-10 rounded-full border border-stone-200 px-4 text-xs font-semibold text-[#111C24]"
+              >
+                Keep order
+              </button>
+              <button
+                type="button"
+                onClick={submitCancel}
+                disabled={cancelOrder.isPending}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#B91C1C] px-4 text-xs font-bold text-white disabled:opacity-60"
+              >
+                {cancelOrder.isPending && (
+                  <Loader2 className="size-3.5 animate-spin" />
+                )}
+                Cancel order
+              </button>
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
     </main>
   );
 }

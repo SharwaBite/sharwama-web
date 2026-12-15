@@ -5,9 +5,20 @@ import { useRouter } from "next/navigation";
 import { GoogleLogin } from "@react-oauth/google";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { ApiError, loginWithGoogle } from "@/lib/api/session";
 
 interface GoogleAuthButtonProps {
   mode: "signin" | "signup";
+}
+
+function googleError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "INVALID_GOOGLE_TOKEN") {
+      return "Google sign-in could not be verified. Try again.";
+    }
+    return error.message;
+  }
+  return "Could not sign in with Google right now.";
 }
 
 export function GoogleAuthButton({ mode }: GoogleAuthButtonProps) {
@@ -23,23 +34,7 @@ export function GoogleAuthButton({ mode }: GoogleAuthButtonProps) {
 
     setIsLoading(true);
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
-      if (apiBase) {
-        const res = await fetch(`${apiBase}/api/auth/google`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ idToken }),
-        });
-
-        if (!res.ok) {
-          const payload = (await res.json().catch(() => ({}))) as {
-            message?: string;
-          };
-          throw new Error(payload.message ?? "Google authentication failed.");
-        }
-      }
-
+      await loginWithGoogle(idToken);
       toast.success(
         mode === "signup"
           ? "Account created with Google!"
@@ -47,11 +42,7 @@ export function GoogleAuthButton({ mode }: GoogleAuthButtonProps) {
       );
       router.push("/");
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not sign in with Google right now.",
-      );
+      toast.error(googleError(error));
     } finally {
       setIsLoading(false);
     }

@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Menu, ShoppingBag, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { LogOut, Menu, ShoppingBag, X } from "lucide-react";
 import { NAV_LINKS, SHOP_INFO } from "@/mocks/shop";
 import { getCartTotalCount, useCartStore } from "@/hooks/use-cart";
+import { logout, useSession } from "@/lib/api/session";
 
 function ShawarmaLogoIcon({ className }: { className?: string }) {
   return (
@@ -39,10 +40,20 @@ function ShawarmaLogoIcon({ className }: { className?: string }) {
 
 export function Header() {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const items = useCartStore((s) => s.items);
   const openCart = useCartStore((s) => s.openCart);
   const totalCount = getCartTotalCount(items);
+  const session = useSession();
+  const user = session?.user ?? null;
+  const navLinks = NAV_LINKS.filter((item) => item.href !== "/login");
+
+  const handleSignOut = () => {
+    logout();
+    router.push("/");
+    router.refresh();
+  };
 
   return (
     <header className="bg-page/95 sticky top-0 z-40 w-full backdrop-blur-sm">
@@ -74,7 +85,7 @@ export function Header() {
           aria-label="Main navigation"
           className="hidden items-center gap-8 md:flex"
         >
-          {NAV_LINKS.map((item) => {
+          {navLinks.map((item) => {
             const isActive =
               item.href === "/"
                 ? pathname === "/"
@@ -98,6 +109,32 @@ export function Header() {
 
         {/* Right Actions */}
         <div className="hidden items-center gap-3 md:flex">
+          {user ? (
+            <div className="flex items-center gap-2">
+              <Link
+                href="/account"
+                className="text-char hover:text-[#F97316] max-w-28 truncate text-sm font-semibold transition-colors"
+              >
+                {user.name.split(" ")[0]}
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                aria-label="Sign out"
+                className="text-muted inline-flex size-10 cursor-pointer items-center justify-center rounded-full border border-stone-200 bg-white transition-colors hover:text-[#F97316]"
+              >
+                <LogOut className="size-4" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className="text-char hover:text-[#F97316] text-sm font-semibold transition-colors"
+            >
+              Sign in
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={openCart}
@@ -155,7 +192,7 @@ export function Header() {
           className="border-border bg-page border-b px-4 pt-2 pb-6 md:hidden"
         >
           <ul className="flex flex-col gap-3">
-            {NAV_LINKS.map((item) => (
+            {navLinks.map((item) => (
               <li key={item.href}>
                 <Link
                   href={item.href}
@@ -167,6 +204,27 @@ export function Header() {
               </li>
             ))}
           </ul>
+          {user ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                handleSignOut();
+              }}
+              className="text-char mt-2 flex w-full items-center gap-2 py-1.5 text-left text-base font-semibold"
+            >
+              <LogOut className="size-4" />
+              Sign out
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              onClick={() => setMobileOpen(false)}
+              className="text-char block py-1.5 text-base font-semibold"
+            >
+              Sign in
+            </Link>
+          )}
           <Link
             href="/#menu"
             onClick={() => setMobileOpen(false)}

@@ -7,6 +7,23 @@ import { ArrowRight, Loader2, Lock, Mail, Phone, User } from "lucide-react";
 import { toast } from "sonner";
 import { AuthInput } from "@/components/auth/auth-input";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
+import { ApiError, register } from "@/lib/api/session";
+
+function registerError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (
+      error.code === "PHONE_ALREADY_EXISTS" ||
+      error.code === "EMAIL_ALREADY_EXISTS"
+    ) {
+      return "An account already exists with those details. Sign in instead.";
+    }
+    if (error.code === "VALIDATION_ERROR") {
+      return "Check your details and try again.";
+    }
+    return error.message;
+  }
+  return "Could not create your account.";
+}
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -59,39 +76,17 @@ export default function RegisterPage() {
     setIsSubmitting(true);
     setErrors({});
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
-      if (apiBase) {
-        const res = await fetch(`${apiBase}/api/auth/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            name: name.trim(),
-            phone: phone.replace(/[\s-]+/g, "").trim(),
-            ...(email.trim() ? { email: email.trim().toLowerCase() } : {}),
-            password,
-          }),
-        });
-
-        if (!res.ok) {
-          const payload = (await res.json().catch(() => ({}))) as {
-            message?: string;
-          };
-          throw new Error(
-            payload.message ?? "Could not create your account. Try again.",
-          );
-        }
-      }
+      await register({
+        name: name.trim(),
+        phone: phone.replace(/[\s-]+/g, "").trim(),
+        email: email.trim() || undefined,
+        password,
+      });
 
       toast.success("Welcome to SharwaBite! Your account is ready.");
       router.push("/");
     } catch (error) {
-      setErrors({
-        form:
-          error instanceof Error
-            ? error.message
-            : "Could not create your account.",
-      });
+      setErrors({ form: registerError(error) });
     } finally {
       setIsSubmitting(false);
     }

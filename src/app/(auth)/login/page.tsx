@@ -7,6 +7,23 @@ import { ArrowRight, Loader2, Lock, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { AuthInput } from "@/components/auth/auth-input";
 import { GoogleAuthButton } from "@/components/auth/google-auth-button";
+import { ApiError, login } from "@/lib/api/session";
+
+function loginError(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "INVALID_CREDENTIALS":
+        return "Email or password is incorrect.";
+      case "TOO_MANY_REQUESTS":
+        return "Too many attempts. Wait a minute and try again.";
+      case "VALIDATION_ERROR":
+        return "Check your email and password and try again.";
+      default:
+        return error.message;
+    }
+  }
+  return "Could not sign in right now. Try again.";
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -38,35 +55,11 @@ export default function LoginPage() {
     setIsSubmitting(true);
     setErrors({});
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
-      if (apiBase) {
-        const res = await fetch(`${apiBase}/api/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            email: email.trim().toLowerCase(),
-            password,
-          }),
-        });
-
-        if (!res.ok) {
-          const payload = (await res.json().catch(() => ({}))) as {
-            message?: string;
-          };
-          throw new Error(payload.message ?? "Invalid email or password.");
-        }
-      }
-
+      await login(email.trim().toLowerCase(), password);
       toast.success("Welcome back to SharwaBite!");
       router.push("/");
     } catch (error) {
-      setErrors({
-        form:
-          error instanceof Error
-            ? error.message
-            : "Invalid email or password.",
-      });
+      setErrors({ form: loginError(error) });
     } finally {
       setIsSubmitting(false);
     }
